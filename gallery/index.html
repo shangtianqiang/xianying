@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>显影：AI 绘图提示词画廊</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300..500&display=swap">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0}
+button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit}
+h1,h2,h3,p,ul{margin:0;padding:0}
+ul{list-style:none}
+.pic{display:block;position:relative;overflow:hidden}
+.pic img{display:block;width:100%;height:100%;object-fit:cover;transition:opacity .35s}
+.pic.loading img,.pic.failed img{opacity:0}
+.pic.failed::after{content:"没加载出来，点一下重试";position:absolute;inset:0;display:grid;place-items:center;font-size:12px;opacity:.7;text-align:center}
+.prompt{white-space:pre-wrap;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+/* 参考：Julia Krantz（暗房接触印相）。纯黑片基，界面不带颜色；唯一的颜色是圈选用的油性铅笔。 */
+:root{color-scheme:dark;--void:#000;--salt:#f8f8f8;--ash:#9a9a9a;--seam:rgba(248,248,248,.16);--base:#161616;--pencil:#ffd21f;--insp:clamp(380px,33vw,540px)}
+body{background:var(--void);color:var(--salt);font:300 14px/1.6 "DM Sans","PingFang SC","Microsoft YaHei",sans-serif}
+:focus-visible{outline:2px solid var(--salt);outline-offset:2px}
+.bar{position:sticky;top:0;z-index:20;background:var(--void);border-bottom:1px solid var(--seam)}
+.tools{display:flex;align-items:center;gap:24px;height:60px;padding:0 20px}
+h1{font-size:20px;font-weight:300;white-space:nowrap;display:flex;align-items:center}
+h1 img{margin-right:10px}
+h1 span{font-size:13px;color:var(--ash);margin-left:6px}.open h1 span{display:none}
+@media (max-width:1200px){h1 span{display:none}}
+.find{flex:1;min-width:120px;background:none;border:0;border-bottom:1px solid var(--seam);height:34px;border-radius:0}
+.find::placeholder{color:var(--ash)} .find:focus{outline:0;border-color:var(--salt)}
+.tools select{background:var(--void);border:0;height:34px;max-width:9em;cursor:pointer}
+.size{display:flex;align-items:center;gap:8px;color:var(--ash);white-space:nowrap}
+.size input{width:96px;accent-color:var(--salt)}
+.marked{white-space:nowrap;display:flex;align-items:center;gap:6px;height:34px}
+.marked i{width:18px;height:13px;border:2.5px solid var(--pencil);border-radius:50%;transform:rotate(-12deg)}
+.marked[aria-pressed=true]{color:var(--pencil)}
+.tagrow{display:flex;gap:20px;align-items:flex-start;padding:0 20px 12px}
+.tags{flex:1;min-width:0;display:flex;gap:2px 18px;height:24px;overflow:hidden;flex-wrap:wrap;color:var(--ash);white-space:nowrap}
+.tags [data-t][aria-pressed=true]{order:-1}
+.tags.all{height:auto;max-height:40vh;overflow:auto}
+.tagrow>button{white-space:nowrap;text-decoration:underline;text-underline-offset:5px}
+.tags .fillable{color:var(--pencil)}.tags .fillable:hover,.tags .fillable[aria-pressed=true]{color:var(--pencil)}
+.count{color:var(--ash);white-space:nowrap}
+.keys{color:var(--ash);font-size:12px;margin-top:22px}
+.tags button:hover{color:var(--salt)} .tags button[aria-pressed=true]{color:var(--salt);text-decoration:underline;text-underline-offset:6px}
+.tags small{font-size:11px;margin-left:3px}
+main{padding:14px 12px 90px}
+.open main,.open .bar{padding-right:calc(var(--insp) + 12px)}
+#sheet{position:relative}
+.frame{position:absolute;text-align:left;display:block}
+.frame .pic{height:calc(100% - 26px);background:var(--base)}
+.frame .cap{display:flex;gap:8px;height:26px;align-items:center;font-size:11px;color:var(--ash);white-space:nowrap;overflow:hidden}
+.frame .cap b{font-weight:400;color:var(--salt)} .frame .cap span{overflow:hidden;text-overflow:ellipsis}
+.frame:hover .cap,.frame[aria-current] .cap{color:var(--salt)}
+.frame[aria-current] .pic{outline:2px solid var(--salt);outline-offset:0}
+.ring{position:absolute;left:-7px;top:-7px;width:calc(100% + 14px);height:calc(100% - 12px);overflow:visible;pointer-events:none;z-index:2}
+.ring path{fill:none;stroke:var(--pencil);stroke-width:5;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:url(#rough)}
+.ring.fresh path{animation:draw .5s ease-out}
+@keyframes draw{from{stroke-dasharray:1600;stroke-dashoffset:1600}to{stroke-dasharray:1600;stroke-dashoffset:0}}
+.shot{display:block;width:100%;height:100%;text-align:left}.shot:focus-visible{outline-offset:0}
+.quick{position:absolute;right:8px;top:8px;z-index:3;background:#000;color:var(--pencil);padding:3px 10px;font-size:12px;opacity:0}
+.frame:hover .quick,.quick:focus-visible{opacity:1}
+@media (hover:none){.quick{display:none}}
+.none{padding:80px 8px;font-size:20px;max-width:28em}
+.none button{text-decoration:underline;text-underline-offset:5px}
+.insp{position:fixed;right:0;top:0;bottom:0;width:var(--insp);z-index:30;background:var(--void);border-left:1px solid var(--seam);display:flex;flex-direction:column}
+.insp .view{flex:0 1 auto;display:grid;place-items:center;padding:16px 16px 0;min-height:140px}
+.insp .view .pic{max-height:44vh;max-width:100%;background:var(--base)}
+.insp .body{flex:1 1 0;overflow:auto;padding:18px 20px 40px;min-height:0}
+.insp h2{font-size:20px;font-weight:400;line-height:1.35}
+.facts{color:var(--ash);display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:6px}
+.acts{display:flex;gap:18px;align-items:center;padding:14px 20px;border-top:1px solid var(--seam)}
+.primary{background:var(--salt);color:#000;font-weight:500;height:42px;padding:0 22px;flex:1}
+.primary.done{background:var(--pencil)}
+.acts .plain{text-decoration:underline;text-underline-offset:5px;white-space:nowrap}
+.close{position:absolute;right:12px;top:12px;z-index:2;width:36px;height:36px;background:var(--void);border:1px solid var(--seam);font-size:18px;line-height:1}
+.lang{display:flex;gap:14px;margin-top:14px;color:var(--ash)} .lang [aria-pressed=true]{color:var(--salt);text-decoration:underline;text-underline-offset:5px}
+.hint{color:var(--pencil);margin-top:14px}
+.prompt{margin-top:14px;font-size:15px;line-height:1.75;font-weight:300}
+.blank{color:var(--pencil);border-bottom:1px solid var(--pencil);cursor:text;padding:0 2px} .blank:focus{outline:0;background:var(--pencil);color:#000}
+.ptags{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:20px;color:var(--ash)} .ptags button:hover{color:var(--salt)}
+@media (max-width:900px){.tools{flex-wrap:wrap;height:auto;padding:12px 14px;gap:6px 16px}.find{order:3;flex-basis:100%}.size{display:none}.tagrow{padding:4px 14px 10px}.keys{display:none}.count{margin-left:auto}
+ main{padding:10px 8px 80px}.open main,.open .bar{padding-right:0}.insp{width:100%;border:0}.insp .view .pic{max-height:40vh}.open{overflow:hidden}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3.5"/></filter></svg>
+<header class="bar">
+  <div class="tools">
+    <h1><img src="logo.svg" alt="" width="28" height="28">显影 <span>AI 绘图提示词画廊</span></h1>
+    <input class="find" id="q" type="search" placeholder="搜画面、风格、提示词里的词" aria-label="搜索提示词">
+    <span class="count" id="count" role="status"></span>
+    <select id="model" aria-label="模型"></select>
+    <select id="shape" aria-label="画幅"><option value="">所有画幅</option><option value="tall">竖图</option><option value="square">方图</option><option value="wide">横图</option></select>
+    <select id="sort" aria-label="排序"><option value="hot">浏览最多</option><option value="copied">复制最多</option><option value="newest">最新收录</option><option value="default">原始顺序</option></select>
+    <label class="size">小<input id="size" type="range" min="130" max="420" value="230" aria-label="缩略图大小">大</label>
+    <button class="marked" id="fav" aria-pressed="false"><i></i><span></span></button>
+  </div>
+  <div class="tagrow"><div class="tags" id="tags"></div><button id="alltags" aria-expanded="false" aria-controls="tags">全部标签</button></div>
+</header>
+<main><div id="sheet"></div><div class="none" id="none" hidden></div></main>
+<aside class="insp" id="insp" hidden aria-label="提示词"></aside>
+<script src="data.js"></script><script src="core.js"></script>
+<script>
+const {el,picture}=G,$=s=>document.querySelector(s);
+const f={q:'',model:'',shape:'',tag:'',fav:false,blanks:false,sort:'hot'}; let list=[],cur=null,rows=[];
+const nodes=new Map();
+$('#model').append(el('option',{value:''},'所有模型'),...G.count(G.items,x=>x.m).map(([m])=>el('option',{value:m},m)));
+const topTags=G.count(G.items,x=>x.g);
+$('#tags').append(el('button',{class:'fillable',id:'blanks','aria-pressed':'false',onclick:()=>{f.blanks=!f.blanks;refresh()}},'可填空',el('small',{},G.items.filter(x=>x.blanks).length)),...topTags.map(([t,n])=>el('button',{'data-t':t,'aria-pressed':'false',onclick:()=>setTag(f.tag===t?'':t)},t,el('small',{},n))));
+function setTag(t){f.tag=t;refresh();scrollTo(0,0)}
+/* 筛选条件写进网址：刷新不丢，也能把当前结果发给别人（圈选只在本机，不写入） */
+const KEYS=['q','model','shape','tag','sort'];
+function address(){const p=new URLSearchParams();KEYS.forEach(k=>f[k]&&!(k==='sort'&&f[k]==='hot')&&p.set(k,f[k]));if(f.blanks)p.set('blanks','1');const s=p.toString();return location.pathname+(s?'?'+s:'')+(cur?'#'+cur.id:'')}
+function remember(){try{history.replaceState(null,'',address())}catch{}}
+function controls(){for(const k of['q','model','shape','sort'])if($('#'+k).value!==f[k])$('#'+k).value=f[k];document.querySelectorAll('#tags [data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===f.tag));$('#blanks').setAttribute('aria-pressed',f.blanks);$('#fav').setAttribute('aria-pressed',f.fav);$('#count').textContent=list.length+' 张'}
+function ring(fresh){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 100 100');s.setAttribute('preserveAspectRatio','none');s.setAttribute('class','ring'+(fresh?' fresh':''));
+ const p=document.createElementNS(s.namespaceURI,'path');p.setAttribute('d','M62 4C30-3 3 14 3 50c0 34 22 48 50 46 32-2 45-22 44-50C96 16 76 2 44 6 36 7 28 10 22 15');s.append(p);return s}
+function frame(x){let n=nodes.get(x.id);if(!n){n=el('div',{class:'frame'},el('button',{class:'shot',onclick:()=>open(x)},picture(x),el('span',{class:'cap'},el('b',{},x.n),el('span',{},x.t))),el('button',{class:'quick',onclick:()=>mark(x)},G.favs.has(x.id)?'擦掉':'圈选'));if(G.favs.has(x.id))n.append(ring());nodes.set(x.id,n)}return n}
+/* 每行等高、不裁切的排版 */
+function layout(){const W=$('#sheet').clientWidth,g=8,cap=26,target=innerWidth<900?Math.min(+$('#size').value,170):+$('#size').value;let y=0,row=[],sum=0;rows=[];
+ const flush=last=>{const h=Math.min((W-g*(row.length-1))/sum,last?target:target*1.5);let x=0;row.forEach(i=>{const w=h*ratio(i),s=frame(i).style;s.left=x+'px';s.top=y+'px';s.width=w+'px';s.height=h+cap+'px';x+=w+g});rows.push(row);y+=h+cap+10;row=[];sum=0};
+ const ratio=i=>Math.max(.42,Math.min(2.6,i.r));
+ list.forEach(i=>{row.push(i);sum+=ratio(i);if((W-g*(row.length-1))/sum<=target)flush()});if(row.length)flush(true);$('#sheet').style.height=y+'px'}
+function refresh(){list=G.query(f);controls();remember();$('#sheet').replaceChildren(...list.map(frame));layout();$('#fav span').textContent='圈选 '+G.favs.size();
+ $('#none').hidden=!!list.length;if(!list.length)$('#none').replaceChildren(f.fav&&!G.favs.size()?'还没有圈选。鼠标移到图上点“圈选”，它就会留在这里。 ':'没有符合这些条件的图。 ',el('button',{onclick:reset},'看全部 '+G.items.length+' 张'))}
+function reset(){Object.assign(f,{q:'',model:'',shape:'',fav:false,blanks:false});setTag('')}
+function mark(x){const on=G.favs.toggle(x.id),n=frame(x);n.querySelector('.ring')?.remove();if(on)n.append(ring(true));n.querySelector('.quick').textContent=on?'擦掉':'圈选';$('#fav span').textContent='圈选 '+G.favs.size();if(cur===x){const b=$('#insp .mk');if(b)b.textContent=on?'擦掉圈选':'圈选'}}
+function open(x){const was=!!cur;if(cur)frame(cur).removeAttribute('aria-current');cur=x;frame(x).setAttribute('aria-current','true');document.body.classList.add('open');
+ const p=el('div',{class:'prompt'}),pic=picture(x,true);pic.style.aspectRatio=x.r;pic.style.width=`min(100%, calc(44vh * ${x.r}))`;G.renderPrompt(p,x);
+ const cp=el('button',{class:'primary',onclick:()=>G.copyFrom(cp,x)},'复制提示词');
+ const lang=G.isBilingual(x)&&el('div',{class:'lang'},[['zh','中文'],['en','English']].map(([k,n])=>el('button',{'aria-pressed':String(G.state(x).lang===k),onclick:e=>{G.state(x).lang=k;G.renderPrompt(p,x);[...e.target.parentNode.children].forEach(b=>b.setAttribute('aria-pressed',b===e.target))}},n)));
+ $('#insp').hidden=false;$('#insp').replaceChildren(el('button',{class:'close','aria-label':'关闭',onclick:close},'×'),el('div',{class:'view'},pic),
+  el('div',{class:'body'},el('h2',{},x.t),el('div',{class:'facts'},el('span',{},'第 '+x.n+' 张'),x.m&&el('span',{},x.m),el('span',{},x.w+' × '+x.h),el('span',{},x.d)),lang,
+   x.blanks>0&&el('p',{class:'hint'},'黄色的词可以直接改，复制时会带上你的改动。'),p,el('div',{class:'ptags'},x.g.map(t=>el('button',{onclick:()=>{if(innerWidth<900)close();setTag(t)}},t))),el('p',{class:'keys'},'方向键换图，C 复制，F 圈选，Esc 关闭')),
+  el('div',{class:'acts'},cp,el('button',{class:'plain mk',onclick:()=>mark(x)},G.favs.has(x.id)?'擦掉圈选':'圈选'),el('a',{class:'plain',href:x.url,target:'_blank',rel:'noopener noreferrer'},'原图'),x.s&&el('a',{class:'plain',href:x.s,target:'_blank',rel:'noopener noreferrer'},'来源')));
+ remember();if(!was)layout();
+ const r=frame(x).getBoundingClientRect(),top=$('.bar').offsetHeight;if(frame(x).isConnected&&(r.top<top||r.bottom>innerHeight))scrollTo({top:scrollY+r.top-top-20})}
+function close(){if(!cur)return;const n=frame(cur);n.removeAttribute('aria-current');cur=null;$('#insp').hidden=true;document.body.classList.remove('open');remember();layout();n.isConnected&&(n.scrollIntoView({block:'center'}),n.firstChild.focus({preventScroll:true}))}
+function step(dx,dy){if(!cur)return;let i=list.indexOf(cur);if(i<0)return;if(dy){const ri=rows.findIndex(r=>r.includes(cur)),t=rows[ri+dy];if(!t)return;const c=parseFloat(frame(cur).style.left)+frame(cur).offsetWidth/2;const b=t.reduce((a,o)=>Math.abs(parseFloat(frame(o).style.left)+frame(o).offsetWidth/2-c)<Math.abs(parseFloat(frame(a).style.left)+frame(a).offsetWidth/2-c)?o:a);open(b)}else if(list[i+dx])open(list[i+dx])}
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.target.closest('input,select,.blank'))return;const k=e.key;
+ const a={ArrowRight:()=>step(1),ArrowLeft:()=>step(-1),ArrowDown:()=>step(0,1),ArrowUp:()=>step(0,-1),Escape:close,c:()=>cur&&$('#insp .primary').click(),f:()=>cur&&mark(cur),'/':()=>$('#q').focus()}[k];if(a&&(cur||k==='/')){e.preventDefault();a()}});
+let t;$('#q').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{f.q=e.target.value;refresh()},160)};
+for(const k of['model','shape','sort'])$('#'+k).onchange=e=>{f[k]=e.target.value;refresh();scrollTo(0,0)};
+$('#size').oninput=layout;$('#fav').onclick=()=>{f.fav=!f.fav;refresh()};
+$('#alltags').onclick=e=>{const on=$('#tags').classList.toggle('all');e.target.textContent=on?'收起标签':'全部标签';e.target.setAttribute('aria-expanded',on)};
+let lw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==lw){lw=innerWidth;layout()}});
+const h0=location.hash,ps=new URLSearchParams(location.search);KEYS.forEach(k=>ps.get(k)&&(f[k]=ps.get(k)));f.blanks=ps.has('blanks');
+for(const k of['model','shape','sort'])if(![...$('#'+k).options].some(o=>o.value===f[k]))f[k]=k==='sort'?'hot':'';
+refresh();const h=G.byId.get(decodeURIComponent(h0.slice(1)));if(h)open(h);
+</script>
+</body></html>
